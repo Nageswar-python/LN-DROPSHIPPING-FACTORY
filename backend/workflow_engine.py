@@ -309,6 +309,12 @@ class WorkflowEngine:
         self.workflows[workflow_id] = workflow
         return workflow
 
+    def get_workflow(self, workflow_id):
+
+        workflow = self._get_workflow(workflow_id)
+
+        return self._report(workflow)
+
     def _report(self, workflow):
 
         return {

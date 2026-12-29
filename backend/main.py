@@ -44,14 +44,14 @@ workflow_engine = WorkflowEngine()
 # -------------------------
 
 class WorkflowStepRequest(BaseModel):
-    department: str
-    instruction: str
+    department: str = Field(min_length=1)
+    instruction: str = Field(min_length=1)
     input_data: dict[str, Any] = Field(default_factory=dict)
 
 
 class WorkflowRequest(BaseModel):
-    workflow_name: str
-    steps: list[WorkflowStepRequest]
+    workflow_name: str = Field(min_length=1)
+    steps: list[WorkflowStepRequest] = Field(min_length=1)
 
 
 class ApprovalRequest(BaseModel):
@@ -143,8 +143,7 @@ def get_workflow(
 ):
 
     try:
-        workflow = workflow_engine._get_workflow(workflow_id)
-        return workflow_engine._report(workflow)
+        return workflow_engine.get_workflow(workflow_id)
 
     except ValueError as error:
         raise HTTPException(
