@@ -1,9 +1,49 @@
-from fastapi import FastAPI
+
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+from backend.database import get_connection
+from backend.workflow_engine import WorkflowEngine
+
 
 app = FastAPI(
     title="LN Web Solutions Dropshipping Factory",
-    version="0.1.0"
+    version="0.2.0"
 )
+
+# One shared engine instance for this API process.
+workflow_engine = WorkflowEngine()
+
+
+# -------------------------
+# Request models
+# -------------------------
+
+class WorkflowStepRequest(BaseModel):
+    department: str
+    instruction: str
+    input_data: dict[str, Any] = Field(default_factory=dict)
+
+
+class WorkflowRequest(BaseModel):
+    workflow_name: str
+    steps: list[WorkflowStepRequest]
+
+
+class ApprovalRequest(BaseModel):
+    approved_by: str
+
+
+class RejectionRequest(BaseModel):
+    rejected_by: str
+    reason: str
+
+
+# -------------------------
+# Existing endpoints
+# -------------------------
 
 @app.get("/")
 def home():
@@ -12,9 +52,117 @@ def home():
         "message": "Dropshipping Factory is running!"
     }
 
+
 @app.get("/health")
 def health():
     return {
         "status": "healthy",
-        "version": "0.1.0"
+        "version": "0.2.0"
     }
+
+
+# -------------------------
+# Workflow endpoints
+# -------------------------
+
+@app.post("/workflows")
+def start_workflow(request: WorkflowRequest):
+
+    try:
+        steps = [
+            step.model_dump()
+            for step in request.steps
+        ]
+
+        return workflow_engine.run_workflow(
+            workflow_name=request.workflow_name,
+            steps=steps
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+
+@app.get("/workflows")
+def list_workflows():
+
+    with get_connection() as connection:
+        rows = connection.execute("""
+            SELECT
+                workflow_id,
+                workflow_name,
+                status,
+                total_steps,
+                next_step,
+                created_at,
+                updated_at
+            FROM workflow_runs
+            ORDER BY created_at DESC
+        """).fetchall()
+
+    return {
+        "total": len(rows),
+        "workflows": [dict(row) for row in rows]
+    }
+
+
+@app.get("/workflows/{workflow_id}")
+def get_workflow(workflow_id: str):
+
+    try:
+        workflow = workflow_engine._get_workflow(workflow_id)
+        return workflow_engine._report(workflow)
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=404,
+            detail=str(error)
+        )
+
+
+@app.post("/workflows/{workflow_id}/approve")
+def approve_workflow(
+    workflow_id: str,
+    request: ApprovalRequest
+):
+
+    try:
+        return workflow_engine.approve_workflow(
+            workflow_id=workflow_id,
+            approved_by=request.approved_by
+        )
+
+    except ValueError as error:
+        message = str(error)
+        status_code = 404 if message == "Workflow not found" else 400
+
+        raise HTTPException(
+            status_code=status_code,
+            detail=message
+        )
+
+
+@app.post("/workflows/{workflow_id}/reject")
+def reject_workflow(
+    workflow_id: str,
+    request: RejectionRequest
+):
+
+    try:
+        return workflow_engine.reject_workflow(
+            workflow_id=workflow_id,
+            rejected_by=request.rejected_by,
+            reason=request.reason
+        )
+
+    except ValueError as error:
+        message = str(error)
+        status_code = 404 if message == "Workflow not found" else 400
+
+        raise HTTPException(
+            status_code=status_code,
+            detail=message
+        )
