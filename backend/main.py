@@ -1,12 +1,34 @@
-
+import os
+import secrets
 from typing import Any
-
-from fastapi import FastAPI, HTTPException
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException, Header, Depends
 from pydantic import BaseModel, Field
 
 from backend.database import get_connection
 from backend.workflow_engine import WorkflowEngine
 
+load_dotenv()
+
+def verify_api_key(
+    x_api_key: str | None = Header(default=None)
+):
+    expected_key = os.getenv("FACTORY_API_KEY")
+
+    if not expected_key:
+        raise HTTPException(
+            status_code=503,
+            detail="API security is not configured"
+        )
+
+    if not x_api_key or not secrets.compare_digest(
+        x_api_key,
+        expected_key
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or missing API key"
+        )
 
 app = FastAPI(
     title="LN Web Solutions Dropshipping Factory",
@@ -126,7 +148,8 @@ def get_workflow(workflow_id: str):
 @app.post("/workflows/{workflow_id}/approve")
 def approve_workflow(
     workflow_id: str,
-    request: ApprovalRequest
+    request: ApprovalRequest,
+    _: None = Depends(verify_api_key)
 ):
 
     try:
@@ -144,11 +167,11 @@ def approve_workflow(
             detail=message
         )
 
-
 @app.post("/workflows/{workflow_id}/reject")
 def reject_workflow(
     workflow_id: str,
-    request: RejectionRequest
+    request: RejectionRequest,
+    _: None = Depends(verify_api_key)
 ):
 
     try:
