@@ -3,7 +3,7 @@ import secrets
 from typing import Any
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Header, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from backend.database import get_connection
 from backend.workflow_engine import WorkflowEngine
@@ -48,19 +48,47 @@ class WorkflowStepRequest(BaseModel):
     instruction: str = Field(min_length=1)
     input_data: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("department", "instruction", mode="before")
+    @classmethod
+    def strip_required_text(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
 
 class WorkflowRequest(BaseModel):
     workflow_name: str = Field(min_length=1)
     steps: list[WorkflowStepRequest] = Field(min_length=1)
 
+    @field_validator("workflow_name", mode="before")
+    @classmethod
+    def strip_workflow_name(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
 
 class ApprovalRequest(BaseModel):
-    approved_by: str
+    approved_by: str = Field(min_length=1)
+
+    @field_validator("approved_by", mode="before")
+    @classmethod
+    def strip_approver(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 class RejectionRequest(BaseModel):
-    rejected_by: str
-    reason: str
+    rejected_by: str = Field(min_length=1)
+    reason: str = Field(min_length=1)
+
+    @field_validator("rejected_by", "reason", mode="before")
+    @classmethod
+    def strip_rejection_text(cls, value):
+        if isinstance(value, str):
+            return value.strip()
+        return value
 
 
 # -------------------------

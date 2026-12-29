@@ -1,5 +1,5 @@
 ﻿import unittest
-
+from backend.agent_contracts import AgentResult
 from backend.workflow_engine import WorkflowEngine
 
 
@@ -96,6 +96,57 @@ class WorkflowApprovalTests(unittest.TestCase):
             )
 
         print("PASS: Duplicate approval is blocked.")
+
+class WorkflowFailureTests(unittest.TestCase):
+
+    def test_failed_agent_is_saved_and_persisted(self):
+
+        class FailingRunner:
+
+            agents = {
+                "product_research": object()
+            }
+
+            def __init__(self):
+                self.call_count = 0
+
+            def run_task(self, department, instruction, input_data=None):
+                self.call_count += 1
+
+                return AgentResult(
+                    task_id="test-failed-task",
+                    agent_name=department,
+                    status="failed",
+                    summary="Simulated agent failure.",
+                    data={"error": "Simulated test error."}
+                )
+
+        runner = FailingRunner()
+        engine = WorkflowEngine(runner=runner)
+
+        report = engine.run_workflow(
+            "Agent Failure Test",
+            sample_steps()
+        )
+
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["executed_steps"], 1)
+        self.assertEqual(runner.call_count, 1)
+
+        workflow_id = report["workflow_id"]
+
+        # Load the workflow using a new engine instance.
+        new_engine = WorkflowEngine(runner=runner)
+        saved_report = new_engine.get_workflow(workflow_id)
+
+        self.assertEqual(saved_report["status"], "failed")
+        self.assertEqual(saved_report["executed_steps"], 1)
+        self.assertEqual(
+            saved_report["results"][0]["status"],
+            "failed"
+        )
+
+        print("PASS: Failed agent result is saved and persisted.")
 
 
 if __name__ == "__main__":
