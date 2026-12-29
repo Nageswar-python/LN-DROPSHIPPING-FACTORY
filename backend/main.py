@@ -88,7 +88,10 @@ def health():
 # -------------------------
 
 @app.post("/workflows")
-def start_workflow(request: WorkflowRequest):
+def start_workflow(
+    request: WorkflowRequest,
+    _: None = Depends(verify_api_key)
+):
 
     try:
         steps = [
@@ -109,7 +112,9 @@ def start_workflow(request: WorkflowRequest):
 
 
 @app.get("/workflows")
-def list_workflows():
+def list_workflows(
+    _: None = Depends(verify_api_key)
+):
 
     with get_connection() as connection:
         rows = connection.execute("""
@@ -132,7 +137,10 @@ def list_workflows():
 
 
 @app.get("/workflows/{workflow_id}")
-def get_workflow(workflow_id: str):
+def get_workflow(
+    workflow_id: str,
+    _: None = Depends(verify_api_key)
+):
 
     try:
         workflow = workflow_engine._get_workflow(workflow_id)
