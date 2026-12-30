@@ -148,6 +148,52 @@ class WorkflowFailureTests(unittest.TestCase):
 
         print("PASS: Failed agent result is saved and persisted.")
 
+class WorkflowExceptionTests(unittest.TestCase):
+
+    def test_unexpected_exception_is_saved_and_persisted(self):
+
+        class CrashingRunner:
+
+            agents = {
+                "product_research": object()
+            }
+
+            def run_task(self, department, instruction, input_data=None):
+                raise RuntimeError("Simulated unexpected error.")
+
+        engine = WorkflowEngine(runner=CrashingRunner())
+
+        report = engine.run_workflow(
+            "Unexpected Exception Test",
+            sample_steps()
+        )
+
+        self.assertEqual(report["status"], "failed")
+        self.assertEqual(report["executed_steps"], 1)
+
+        result = report["results"][0]
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(
+            result["error"],
+            "Simulated unexpected error."
+        )
+
+        self.assertIsNone(result["task_id"])
+
+        new_engine = WorkflowEngine(runner=CrashingRunner())
+
+        saved_report = new_engine.get_workflow(
+            report["workflow_id"]
+        )
+
+        self.assertEqual(saved_report["status"], "failed")
+        self.assertEqual(
+            saved_report["results"][0]["error"],
+            "Simulated unexpected error."
+        )
+
+        print("PASS: Unexpected execution exception is saved and persisted.")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1,11 +1,13 @@
 import sqlite3
 from pathlib import Path
+from contextlib import contextmanager
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DB_DIR = BASE_DIR / "database"
 DB_PATH = DB_DIR / "factory.db"
 
 
+@contextmanager
 def get_connection():
     DB_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -13,7 +15,14 @@ def get_connection():
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
 
-    return connection
+    try:
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def initialize_database():

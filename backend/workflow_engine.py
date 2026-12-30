@@ -140,11 +140,34 @@ class WorkflowEngine:
             index = workflow["next_step"]
             step = workflow["steps"][index]
 
-            result = self.runner.run_task(
-                department=step["department"],
-                instruction=step["instruction"],
-                input_data=step.get("input_data", {})
-            )
+            try:
+                result = self.runner.run_task(
+                    department=step["department"],
+                    instruction=step["instruction"],
+                    input_data=step.get("input_data", {})
+                )
+
+            except Exception as error:
+
+                step_result = {
+                    "step": index + 1,
+                    "department": step["department"],
+                    "status": "failed",
+                    "summary": "Unexpected workflow execution error.",
+                    "requires_approval": False,
+                    "approval_reason": None,
+                    "task_id": None,
+                    "error": str(error)
+                }
+
+                workflow["results"].append(step_result)
+                workflow["next_step"] = index + 1
+                workflow["status"] = "failed"
+
+                self._save_step(workflow, step_result)
+                self._save_workflow(workflow)
+
+                return
 
             step_result = {
                 "step": index + 1,
@@ -332,6 +355,7 @@ class WorkflowEngine:
 if __name__ == "__main__":
 
     engine = WorkflowEngine()
+
 
     sample_steps = [
         {
