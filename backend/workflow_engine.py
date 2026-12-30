@@ -1,5 +1,4 @@
-﻿
-import json
+﻿import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -95,9 +94,12 @@ class WorkflowEngine:
                 workflow["updated_at"]
             ))
 
-    def _save_step(self, workflow, result):
+    def _save_step_and_workflow(self, workflow, result):
+
+        workflow["updated_at"] = current_time()
 
         with get_connection() as connection:
+
             connection.execute("""
                 INSERT INTO workflow_steps (
                     workflow_id, step_number, department,
@@ -112,6 +114,22 @@ class WorkflowEngine:
                 result["task_id"],
                 json.dumps(result),
                 current_time()
+            ))
+
+            connection.execute("""
+                UPDATE workflow_runs
+                SET status = ?,
+                    next_step = ?,
+                    pending_approval_json = ?,
+                    updated_at = ?
+                WHERE workflow_id = ?
+            """, (
+                workflow["status"],
+                workflow["next_step"],
+                json.dumps(workflow["pending_approval"])
+                if workflow["pending_approval"] is not None else None,
+                workflow["updated_at"],
+                workflow["workflow_id"]
             ))
 
     def _save_approval(self, workflow_id, decision):
@@ -163,10 +181,9 @@ class WorkflowEngine:
                 workflow["results"].append(step_result)
                 workflow["next_step"] = index + 1
                 workflow["status"] = "failed"
+                workflow["pending_approval"] = None
 
-                self._save_step(workflow, step_result)
-                self._save_workflow(workflow)
-
+                self._save_step_and_workflow(workflow, step_result)
                 return
 
             step_result = {
@@ -182,14 +199,11 @@ class WorkflowEngine:
             workflow["results"].append(step_result)
             workflow["next_step"] = index + 1
 
-            self._save_step(workflow, step_result)
-
             if result.status != "completed":
                 workflow["status"] = result.status
-                self._save_workflow(workflow)
-                return
+                workflow["pending_approval"] = None
 
-            if result.requires_approval:
+            elif result.requires_approval:
                 workflow["status"] = "awaiting_approval"
                 workflow["pending_approval"] = {
                     "step": index + 1,
@@ -197,12 +211,30 @@ class WorkflowEngine:
                     "department": step["department"],
                     "reason": result.approval_reason
                 }
-                self._save_workflow(workflow)
+
+            elif workflow["next_step"] >= len(workflow["steps"]):
+                workflow["status"] = "completed"
+                workflow["pending_approval"] = None
+
+            else:
+                workflow["status"] = "running"
+                workflow["pending_approval"] = None
+
+            # The step result and the workflow checkpoint are committed
+            # together in one SQLite transaction.
+            self._save_step_and_workflow(workflow, step_result)
+
+            if workflow["status"] != "running":
                 return
 
-        workflow["status"] = "completed"
-        workflow["pending_approval"] = None
-        self._save_workflow(workflow)
+        # Complete the workflow when all steps have finished.
+        if (
+            workflow["status"] == "running"
+            and workflow["next_step"] >= len(workflow["steps"])
+        ):
+            workflow["status"] = "completed"
+            workflow["pending_approval"] = None
+            self._save_workflow(workflow)
 
     def approve_workflow(self, workflow_id, approved_by):
 
@@ -355,7 +387,6 @@ class WorkflowEngine:
 if __name__ == "__main__":
 
     engine = WorkflowEngine()
-
 
     sample_steps = [
         {

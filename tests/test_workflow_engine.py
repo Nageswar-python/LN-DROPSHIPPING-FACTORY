@@ -1,7 +1,8 @@
 ﻿import unittest
 from backend.agent_contracts import AgentResult
 from backend.workflow_engine import WorkflowEngine
-
+import sqlite3
+from backend.database import get_connection
 
 def sample_steps():
     return [
@@ -195,5 +196,99 @@ class WorkflowExceptionTests(unittest.TestCase):
 
         print("PASS: Unexpected execution exception is saved and persisted.")
 
+class WorkflowTransactionTests(unittest.TestCase):
+
+    def test_update_failure_rolls_back_step_insert(self):
+
+        engine = WorkflowEngine()
+
+        report = engine.run_workflow(
+            "Transaction Rollback Test",
+            sample_steps()
+        )
+
+        workflow_id = report["workflow_id"]
+        trigger_name = "test_force_workflow_update_failure"
+
+        with get_connection() as connection:
+            original_next_step = connection.execute(
+                """
+                SELECT next_step
+                FROM workflow_runs
+                WHERE workflow_id = ?
+                """,
+                (workflow_id,)
+            ).fetchone()["next_step"]
+
+            original_step_count = connection.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM workflow_steps
+                WHERE workflow_id = ?
+                """,
+                (workflow_id,)
+            ).fetchone()["total"]
+
+            connection.execute(f"""
+                CREATE TRIGGER {trigger_name}
+                BEFORE UPDATE ON workflow_runs
+                WHEN OLD.workflow_id = '{workflow_id}'
+                BEGIN
+                    SELECT RAISE(ABORT, 'Simulated update failure');
+                END;
+            """)
+
+        workflow = {
+            "workflow_id": workflow_id,
+            "status": "failed",
+            "next_step": original_next_step + 1,
+            "pending_approval": None
+        }
+
+        new_result = {
+            "step": 2,
+            "department": "product_research",
+            "status": "failed",
+            "summary": "Rollback test",
+            "task_id": "rollback-test-task"
+        }
+
+        try:
+            with self.assertRaises(sqlite3.IntegrityError):
+                engine._save_step_and_workflow(
+                    workflow,
+                    new_result
+                )
+
+        finally:
+            with get_connection() as connection:
+                connection.execute(
+                    f"DROP TRIGGER IF EXISTS {trigger_name}"
+                )
+
+        with get_connection() as connection:
+
+            saved_next_step = connection.execute(
+                """
+                SELECT next_step
+                FROM workflow_runs
+                WHERE workflow_id = ?
+                """,
+                (workflow_id,)
+            ).fetchone()["next_step"]
+
+            saved_step_count = connection.execute(
+                """
+                SELECT COUNT(*) AS total
+                FROM workflow_steps
+                WHERE workflow_id = ?
+                """,
+                (workflow_id,)
+            ).fetchone()["total"]
+
+        self.assertEqual(saved_next_step, original_next_step)
+        self.assertEqual(saved_step_count, original_step_count)
+
+        print("PASS: Failed workflow update rolls back step insertion.")
 if __name__ == "__main__":
     unittest.main(verbosity=2)
